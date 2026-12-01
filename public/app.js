@@ -177,6 +177,7 @@ const viewTrip = guard(async id => {
       <div class="mut">${dIt(e.date)} · ${esc(e.category)} · ${esc(e.payment)}${e.notes ? '<br>' + esc(e.notes) : ''}${reasonBadge(e)}</div></div>
       <div class="amt"><span class="money">${eur(e.amount)}</span>${open ? `<button class="link del" data-del="${e.id}">Elimina</button>` : ''}</div>`;
     list.append(c);
+    if (open) { c.classList.add('click'); c.onclick = ev => { if (ev.target.closest('[data-del], img')) return; editReceipt(t, e); }; }
     getPhoto(e).then(b => { const i = document.getElementById('img' + e.id); if (i && b) { i.src = URL.createObjectURL(b); i.onclick = () => showPhoto(b); } }).catch(() => {});
   }
   $app.querySelectorAll('[data-del]').forEach(b => b.onclick = guard(async () => {
@@ -268,32 +269,40 @@ async function shrink(file, max = 1600) {
   return { dataUrl, blob: await (await fetch(dataUrl)).blob() };
 }
 
-function receiptSheet(t, photo) {
-  const s = { category: null, reason: null, payment: PAYMENTS.includes(ls.get('ns_lastpay')) ? ls.get('ns_lastpay') : null };
-  const d0 = today() >= t.date_from && today() <= t.date_to ? today() : t.date_from;
+// Apre una spesa già salvata: dati modificabili e foto caricata visibile (tocca per ingrandirla)
+const editReceipt = guard(async (t, e) => {
+  let blob = null;
+  try { blob = await getPhoto(e); } catch (err) { if (err instanceof AuthError) throw err; toast('Foto non caricata: ' + err.message); }
+  receiptSheet(t, blob ? { blob } : null, e);
+});
+
+function receiptSheet(t, photo, exp) {
+  const s = exp ? { category: exp.category, reason: exp.reason || null, payment: exp.payment } : { category: null, reason: null, payment: PAYMENTS.includes(ls.get('ns_lastpay')) ? ls.get('ns_lastpay') : null };
+  const d0 = exp ? exp.date : today() >= t.date_from && today() <= t.date_to ? today() : t.date_from;
+  const title = exp ? 'Modifica giustificativo' : photo ? 'Nuovo giustificativo' : 'Spesa senza foto', okLabel = exp ? 'Salva modifiche' : photo ? 'Salva giustificativo' : 'Salva spesa';
   const el = document.createElement('div'); el.className = 'sheet';
-  el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${photo ? 'Nuovo giustificativo' : 'Spesa senza foto'}">
-    <div class="dlg-head"><b class="big">${photo ? 'Nuovo giustificativo' : 'Spesa senza foto'}</b><button class="link" id="x">Annulla</button></div>
+  el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${title}">
+    <div class="dlg-head"><b class="big">${title}</b><button class="link" id="x">Annulla</button></div>
     <div class="dlg-body">
       ${photo ? `<div class="dlg-photo"><img class="preview" id="pv" src="${URL.createObjectURL(photo.blob)}" alt="Scontrino"><div class="mut">Tocca la foto per ingrandirla</div></div>`
       : `<div class="dlg-photo"><div class="card"><label>Giustificativo *</label>
-          <div class="chips wide">${REASONS.map(r => `<button type="button" class="chip" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+          <div class="chips wide">${REASONS.map(r => `<button type="button" class="chip${r === s.reason ? ' on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
           <div class="mut" style="margin-top:10px">Per spese senza foto dello scontrino: questa scelta comparirà nella colonna «Giustificativo» dell'Excel.</div></div></div>`}
       <div class="dlg-form">
         <label>Tipologia di spesa *</label>
-        <div class="chips">${CATEGORIES.map(c => `<button type="button" class="chip" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+        <div class="chips">${CATEGORIES.map(c => `<button type="button" class="chip${c === s.category ? ' on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
         <div class="grid2"><div><label>Data *</label><input id="r_date" type="date" value="${d0}"></div>
-          <div><label>Importo € *</label><input id="r_amt" inputmode="decimal" placeholder="0,00"></div></div>
+          <div><label>Importo € *</label><input id="r_amt" inputmode="decimal" placeholder="0,00" value="${exp ? String(exp.amount).replace('.', ',') : ''}"></div></div>
         <label>Metodo di pagamento *</label>
         <div class="chips">${PAYMENTS.map(p => `<button type="button" class="chip${p === s.payment ? ' on' : ''}" data-p="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-        <label>Descrizione</label><input id="r_desc" autocomplete="off" placeholder="es. Pranzo con cliente">
-        <label>Note</label><input id="r_notes" autocomplete="off" placeholder="es. importo originale 45 CHF">
+        <label>Descrizione</label><input id="r_desc" autocomplete="off" placeholder="es. Pranzo con cliente" value="${esc(exp?.description)}">
+        <label>Note</label><input id="r_notes" autocomplete="off" placeholder="es. importo originale 45 CHF" value="${esc(exp?.notes)}">
       </div>
     </div>
-    <div class="dlg-foot"><button class="btn" id="ok" disabled>${photo ? 'Salva giustificativo' : 'Salva spesa'}</button></div></div>`;
+    <div class="dlg-foot"><button class="btn" id="ok" disabled>${okLabel}</button></div></div>`;
   document.body.append(el);
   const q = id => el.querySelector('#' + id);
-  const refresh = () => { q('ok').disabled = !((photo || s.reason) && s.category && s.payment && q('r_date').value && num(q('r_amt').value) > 0); };
+  const refresh = () => { q('ok').disabled = !((photo || s.reason || exp?.has_photo) && s.category && s.payment && q('r_date').value && num(q('r_amt').value) > 0); };
   const onKey = e => { if (e.key === 'Escape' && !document.querySelector('.viewer')) closeSheet(); };
   const closeSheet = () => { el.remove(); document.removeEventListener('keydown', onKey); };
   document.addEventListener('keydown', onKey);
@@ -312,12 +321,13 @@ function receiptSheet(t, photo) {
       if (!(amount > 0) || amount > 100000) throw new Error('Importo non valido');
       if ((date < t.date_from || date > t.date_to) && !confirm(`La data (${dIt(date)}) è fuori dal periodo della trasferta. Salvare lo stesso?`)) { q('ok').disabled = false; return; }
       q('ok').textContent = 'Salvataggio…';
-      await api(`/trips/${t.id}/expenses`, { method: 'POST', body: { date, category: s.category, payment: s.payment, amount,
-        description: q('r_desc').value, notes: q('r_notes').value, ...(photo ? { photo: photo.dataUrl } : { reason: s.reason }) } });
+      const body = { date, category: s.category, payment: s.payment, amount, description: q('r_desc').value, notes: q('r_notes').value };
+      if (exp) { if (!exp.has_photo) body.reason = s.reason; await api('/expenses/' + exp.id, { method: 'PATCH', body }); }
+      else await api(`/trips/${t.id}/expenses`, { method: 'POST', body: { ...body, ...(photo ? { photo: photo.dataUrl } : { reason: s.reason }) } });
       ls.set('ns_lastpay', s.payment); closeSheet(); viewTrip(t.id);
     } catch (err) {
       if (err instanceof AuthError) { closeSheet(); return viewLogin(err.message); }   // la foto non va persa: dopo il codice si rifà lo scatto
-      toast(err.message); q('ok').disabled = false; q('ok').textContent = photo ? 'Salva giustificativo' : 'Salva spesa';
+      toast(err.message); q('ok').disabled = false; q('ok').textContent = okLabel;
     }
   };
 }
