@@ -238,6 +238,10 @@ function editTrip(t) {
 function addReceipt(t, mode = 'camera') {
   if (t.expenses.length >= MAX_ROWS) return toast(`Il modulo ha spazio per ${MAX_ROWS} spese: apri una nuova nota spese.`);
   if (mode === 'none') return receiptSheet(t, null);   // fattura o pagamento senza scontrino: nessuna foto
+  pickPhoto(mode, p => receiptSheet(t, p));
+}
+// Sceglie/scatta una foto e la comprime; poi chiama cb({blob, dataUrl})
+function pickPhoto(mode, cb) {
   // L'input deve stare nella pagina: su iPhone (soprattutto dalla home) un input non agganciato viene eliminato prima che arrivi la foto.
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = 'image/*';
@@ -247,7 +251,7 @@ function addReceipt(t, mode = 'camera') {
   inp.addEventListener('change', async () => {
     const f = inp.files[0]; inp.remove();
     if (!f) return;
-    try { receiptSheet(t, await shrink(f)); } catch (e) { toast('Immagine non leggibile: ' + e.message + '. Sono ammesse foto/immagini (JPG, PNG); per un PDF usa «Senza foto» → Fattura.'); }
+    try { cb(await shrink(f)); } catch (e) { toast('Immagine non leggibile: ' + e.message + '. Sono ammesse foto/immagini (JPG, PNG); per un PDF usa «Senza foto» → Fattura.'); }
   });
   inp.addEventListener('cancel', () => inp.remove());
   inp.click();
@@ -284,10 +288,7 @@ function receiptSheet(t, photo, exp) {
   el.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-label="${title}">
     <div class="dlg-head"><b class="big">${title}</b><button class="link" id="x">Annulla</button></div>
     <div class="dlg-body">
-      ${photo ? `<div class="dlg-photo"><img class="preview" id="pv" src="${URL.createObjectURL(photo.blob)}" alt="Scontrino"><div class="mut">Tocca la foto per ingrandirla</div></div>`
-      : `<div class="dlg-photo"><div class="card"><label>Giustificativo *</label>
-          <div class="chips wide">${REASONS.map(r => `<button type="button" class="chip${r === s.reason ? ' on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-          <div class="mut" style="margin-top:10px">Per spese senza foto dello scontrino: questa scelta comparirà nella colonna «Giustificativo» dell'Excel.</div></div></div>`}
+      <div class="dlg-photo" id="photoarea"></div>
       <div class="dlg-form">
         <label>Tipologia di spesa *</label>
         <div class="chips">${CATEGORIES.map(c => `<button type="button" class="chip${c === s.category ? ' on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
@@ -302,16 +303,31 @@ function receiptSheet(t, photo, exp) {
     <div class="dlg-foot"><button class="btn" id="ok" disabled>${okLabel}</button></div></div>`;
   document.body.append(el);
   const q = id => el.querySelector('#' + id);
-  const refresh = () => { q('ok').disabled = !((photo || s.reason || exp?.has_photo) && s.category && s.payment && q('r_date').value && num(q('r_amt').value) > 0); };
+  let cur = photo;   // foto attuale della spesa: {blob} (già salvata) · {blob, dataUrl} (nuova) · null (senza foto)
+  const photoArea = () => {
+    const pv = cur ? `<img class="preview" id="pv" src="${URL.createObjectURL(cur.blob)}" alt="Scontrino"><div class="mut">Tocca la foto per ingrandirla</div>`
+      : `<div class="card"><label>Giustificativo *</label>
+          <div class="chips wide">${REASONS.map(r => `<button type="button" class="chip${r === s.reason ? ' on' : ''}" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+          <div class="mut" style="margin-top:10px">Per spese senza foto dello scontrino: questa scelta comparirà nella colonna «Giustificativo» dell'Excel.</div></div>`;
+    const tools = !exp ? '' : `<div class="chips" style="margin-top:10px"><button type="button" class="chip" id="ph_cam">${cur ? 'Nuova foto' : 'Scatta foto'}</button><button type="button" class="chip" id="ph_gal">Dalla galleria</button>${cur ? '<button type="button" class="chip" id="ph_del">Rimuovi foto</button>' : ''}</div>`;
+    q('photoarea').innerHTML = pv + tools;
+    if (cur) q('pv').onclick = () => showPhoto(cur.blob);
+    el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { s.reason = b.dataset.r; el.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); refresh(); });
+    if (exp) {
+      const set = p => { cur = p; photoArea(); refresh(); };
+      q('ph_cam').onclick = () => pickPhoto('camera', set); q('ph_gal').onclick = () => pickPhoto('gallery', set);
+      if (cur) q('ph_del').onclick = () => { if (confirm('Togliere la foto da questa spesa? Dovrai indicare il giustificativo (fattura o pagamento senza scontrino).')) set(null); };
+    }
+  };
+  const refresh = () => { q('ok').disabled = !((cur || s.reason) && s.category && s.payment && q('r_date').value && num(q('r_amt').value) > 0); };
   const onKey = e => { if (e.key === 'Escape' && !document.querySelector('.viewer')) closeSheet(); };
   const closeSheet = () => { el.remove(); document.removeEventListener('keydown', onKey); };
   document.addEventListener('keydown', onKey);
-  q('x').onclick = closeSheet; if (photo) q('pv').onclick = () => showPhoto(photo.blob);
-  el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { s.reason = b.dataset.r; el.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === b)); refresh(); });
+  q('x').onclick = closeSheet;
   el.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { s.category = b.dataset.c; el.querySelectorAll('[data-c]').forEach(x => x.classList.toggle('on', x === b)); refresh(); });
   el.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { s.payment = b.dataset.p; el.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === b)); refresh(); });
   ['r_date', 'r_amt'].forEach(i => q(i).oninput = refresh);
-  refresh();
+  photoArea(); refresh();
 
   q('ok').onclick = async () => {
     q('ok').disabled = true;
@@ -322,7 +338,11 @@ function receiptSheet(t, photo, exp) {
       if ((date < t.date_from || date > t.date_to) && !confirm(`La data (${dIt(date)}) è fuori dal periodo della trasferta. Salvare lo stesso?`)) { q('ok').disabled = false; return; }
       q('ok').textContent = 'Salvataggio…';
       const body = { date, category: s.category, payment: s.payment, amount, description: q('r_desc').value, notes: q('r_notes').value };
-      if (exp) { if (!exp.has_photo) body.reason = s.reason; await api('/expenses/' + exp.id, { method: 'PATCH', body }); }
+      if (exp) {
+        if (cur?.dataUrl) body.photo = cur.dataUrl;                                  // foto nuova (sostituisce o aggiunge)
+        else if (!cur) { body.reason = s.reason; if (exp.has_photo) body.remove_photo = true; }   // senza foto: giustificativo
+        await api('/expenses/' + exp.id, { method: 'PATCH', body }); photos.delete(exp.id);
+      }
       else await api(`/trips/${t.id}/expenses`, { method: 'POST', body: { ...body, ...(photo ? { photo: photo.dataUrl } : { reason: s.reason }) } });
       ls.set('ns_lastpay', s.payment); closeSheet(); viewTrip(t.id);
     } catch (err) {

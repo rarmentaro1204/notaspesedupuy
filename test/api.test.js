@@ -53,6 +53,11 @@ test('flusso impiegato: trasferta → spesa con foto → chiusura', async () => 
   r = await call('PATCH', `/expenses/${eid}`, { token: t, body: { amount: '50,00', description: 'Modificata' } }); // modifica voce: foto intatta
   assert.equal(r.status, 200); assert.equal(r.body.amount, 50); assert.equal(r.body.description, 'Modificata'); assert.equal(r.body.has_photo, true);
   assert.equal((await call('PATCH', `/expenses/${eid}`, { token: t, body: { amount: 0 } })).status, 400);
+  assert.equal((await call('PATCH', `/expenses/${eid}`, { token: t, body: { remove_photo: true } })).status, 400); // senza foto serve il giustificativo
+  r = await call('PATCH', `/expenses/${eid}`, { token: t, body: { photo: exp.photo } }); assert.equal(r.status, 200); assert.equal(r.body.has_photo, true); // sostituzione foto
+  r = await call('PATCH', `/expenses/${eid}`, { token: t, body: { remove_photo: true, reason: 'Fattura' } }); assert.equal(r.body.has_photo, false); assert.equal(r.body.reason, 'Fattura');
+  assert.equal((await call('GET', `/expenses/${eid}/photo`, { token: t })).status, 404);
+  r = await call('PATCH', `/expenses/${eid}`, { token: t, body: { photo: exp.photo } }); assert.equal(r.body.has_photo, true); assert.equal(r.body.reason, ''); // foto aggiunta
   assert.equal((await call('GET', `/expenses/${eid}/photo`, { token: t })).status, 200);
   r = await call('POST', `/trips/${id}/close`, { token: t }); assert.equal(r.body.status, 'closed');
   assert.equal((await call('POST', `/trips/${id}/expenses`, { token: t, body: exp })).status, 400); // chiusa

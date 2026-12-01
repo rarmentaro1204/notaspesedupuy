@@ -180,10 +180,15 @@ emp.patch('/expenses/:id', async (req, res) => {   // modifica di una spesa (la 
   if (!PAYMENTS.includes(e.payment)) throw bad('Scegli il metodo di pagamento');
   if (!(e.amount > 0) || e.amount > 100000) throw bad('Importo non valido');
   e.amount = Math.round(e.amount * 100) / 100;
-  let reason = old.reason;
-  if (!old.has_photo) { reason = str(b.reason ?? old.reason, 40); if (!REASONS.includes(reason)) throw bad('Indica il giustificativo: fattura o pagamento senza scontrino'); }
-  await query('UPDATE expenses SET date=$1, category=$2, payment=$3, amount=$4, description=$5, notes=$6, reason=$7 WHERE id=$8',
-    [e.date, e.category, e.payment, e.amount, e.description, e.notes, reason, cur.id]);
+  // Foto: nuova (sostituisce/aggiunge) · rimossa (serve il giustificativo) · invariata
+  let reason = old.reason, photo, setPhoto = false;
+  if (b.photo) { photo = decodePhoto(b.photo); setPhoto = true; reason = ''; }
+  else if (b.remove_photo || !old.has_photo) {
+    reason = str(b.reason ?? old.reason, 40); if (!REASONS.includes(reason)) throw bad('Indica il giustificativo: fattura o pagamento senza scontrino');
+    if (old.has_photo) { photo = null; setPhoto = true; }
+  }
+  await query('UPDATE expenses SET date=$1, category=$2, payment=$3, amount=$4, description=$5, notes=$6, reason=$7' + (setPhoto ? ", photo=decode($9,'base64')" : '') + ' WHERE id=$8',
+    [e.date, e.category, e.payment, e.amount, e.description, e.notes, reason, cur.id, ...(setPhoto ? [photo] : [])]);
   const [row] = await query(EXP_SQL + ' WHERE id = $1', [cur.id]);
   res.json(row);
 });
