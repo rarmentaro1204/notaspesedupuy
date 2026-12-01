@@ -293,7 +293,7 @@ function receiptSheet(t, photo, exp) {
         <label>Tipologia di spesa *</label>
         <div class="chips">${CATEGORIES.map(c => `<button type="button" class="chip${c === s.category ? ' on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
         <div class="grid2"><div><label>Data *</label><input id="r_date" type="date" value="${d0}"></div>
-          <div><label>Importo € *</label><input id="r_amt" inputmode="decimal" placeholder="0,00" value="${exp ? String(exp.amount).replace('.', ',') : ''}"></div></div>
+          <div><label>Importo € *</label><input id="r_amt" inputmode="decimal" placeholder="0,00" value="${exp ? Number(exp.amount).toFixed(2).replace('.', ',') : ''}"></div></div>
         <label>Metodo di pagamento *</label>
         <div class="chips">${PAYMENTS.map(p => `<button type="button" class="chip${p === s.payment ? ' on' : ''}" data-p="${esc(p)}">${esc(p)}</button>`).join('')}</div>
         <label>Descrizione</label><input id="r_desc" autocomplete="off" placeholder="es. Pranzo con cliente" value="${esc(exp?.description)}">
